@@ -39,6 +39,6 @@
   "homepage": "https://CoCreateJS.com/docs/authenticate",
   "dependencies": {
     "@cocreate/crud": "^0.0.0-stage",
-    "@cocreate/utils": "^2.0.2"
+    "@cocreate/kms": "^1.1.0"
   }
 }

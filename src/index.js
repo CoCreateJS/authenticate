@@ -20,7 +20,7 @@
 // you must obtain a commercial license from CoCreate LLC.
 // For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
 
-import { security } from '@cocreate/utils';
+import { kms } from '@cocreate/kms/server';
 
 const tokenExpiration = 30 * 24 * 60; // 30-day token expiration in minutes
 const keyPairs = new Map();  // Active public/private cryptographic key pairs
@@ -44,14 +44,14 @@ function init(serverInstance) {
  * @environment server
  */
 function createKeyPair() {
-    // Utilize security.generateKeyPair utility with RSA configuration
-    const { publicKey, privateKey } = security.generateKeyPair('rsa', {
+    // Utilize kms.generateKeyPair utility with RSA configuration
+    const { publicKey, privateKey } = kms.generateKeyPair('rsa', {
         modulusLength: 2048
     });
 
     const created = Date.now();
     const keyPair = {
-        _id: security.generateApiKey({ prefix: '', byteLength: 16, encoding: 'hex' }).secret,
+        _id: kms.generateApiKey({ prefix: '', byteLength: 16, encoding: 'hex' }).secret,
         privateKey,
         publicKey,
         created,
@@ -94,7 +94,7 @@ function sanitizeToken(token) {
 
 /**
  * Creates and signs a new token utilizing the latest available RSA key pair.
- * Generates an RS256 JWT using security.generateJWT.
+ * Generates an RS256 JWT using kms.generateJWT.
  * @public
  * @environment server
  */
@@ -133,8 +133,8 @@ function encodeToken(organization_id, user_id, clientId, host) {
         exp
     };
 
-    // Offload JWT creation and cryptographic signing to security utility
-    const token = security.generateJWT({ header, payload }, keyPair.privateKey, 'RS256');
+    // Offload JWT creation and cryptographic signing to KMS helpers.
+    const token = kms.generateJWT({ header, payload }, keyPair.privateKey, 'RS256');
 
     const session = {
         user_id,
@@ -211,8 +211,8 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
     if (parts.length !== 3) return {};
 
     const [headerB64, payloadB64] = parts;
-    const header = security.base64urlDecode(headerB64);
-    const payload = security.base64urlDecode(payloadB64);
+    const header = kms.base64urlDecode(headerB64);
+    const payload = kms.base64urlDecode(payloadB64);
 
     if (!header || !payload) return {};
     const isPlatformOrganization = organization_id === server?.organization_id;
@@ -232,11 +232,11 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
         return {};
     }
 
-    // 2. Core Security Check: Identify active signing keys using Key ID (kid) and verify via security engine
+    // 2. Verify against the active KMS signing key identified by the token's key ID.
     const keyPair = keyPairs.get(header.kid);
     let verifiedPayload;
     if (keyPair) {
-        verifiedPayload = security.verifyJWT(token, keyPair.publicKey, 'RS256');
+        verifiedPayload = kms.verifyJWT(token, keyPair.publicKey, 'RS256');
         if (!verifiedPayload) {
             console.warn(`[SECURITY WARNING] Blocked forged token attempt on clientId: ${clientId || payload.clientId}`);
             return {};

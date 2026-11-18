@@ -12,7 +12,7 @@ for (const known of [true,false]) {
   const decode=vm.runInNewContext(code+'\ndecodeToken',{
    server:{organization_id:'platform',crud},
    sessions:new Map(),keyPairs:new Map(),sanitizeToken:value=>value,
-   security:{base64urlDecode:value=>value==='header'?{kid:'previous-process'}:{user_id:'user',organization_id:'org',clientId:'client',exp:Date.now()/1000+60}},
+   kms:{base64urlDecode:value=>value==='header'?{kid:'previous-process'}:{user_id:'user',organization_id:'org',clientId:'client',exp:Date.now()/1000+60}},
    Date,console,tokenExpiration:60
   });
   const result=await decode(token,'org','client','dev.example.test');
