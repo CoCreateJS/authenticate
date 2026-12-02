@@ -45,16 +45,16 @@ Generate a cryptographically signed RS256 token for a successful client connecti
 import auth from '@cocreate/authentication';
 
 const sessionParams = {
-  organization_id: "64b9a32e18f21bc56789abcd",
-  user_id: "64b9a35f18f21bc5e9812456",
+  organizationId: "64b9a32e18f21bc56789abcd",
+  userId: "64b9a35f18f21bc5e9812456",
   clientId: "client_ws_90210_alpha",
   host: "app.cocreate.js"
 };
 
 // Creates/reuses keys, signs the JWT, and saves the session
 const token = auth.encodeToken(
-  sessionParams.organization_id,
-  sessionParams.user_id,
+  sessionParams.organizationId,
+  sessionParams.userId,
   sessionParams.clientId,
   sessionParams.host
 );
@@ -72,7 +72,7 @@ import auth from '@cocreate/authentication';
 
 const inboundToken = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6...";
 const context = {
-  organization_id: "64b9a32e18f21bc56789abcd",
+  organizationId: "64b9a32e18f21bc56789abcd",
   clientId: "client_ws_90210_alpha",
   host: "app.cocreate.js"
 };
@@ -80,15 +80,15 @@ const context = {
 // Verifies integrity against local keys and falls back to structural DB records if required
 const session = await auth.decodeToken(
   inboundToken,
-  context.organization_id,
+  context.organizationId,
   context.clientId,
   context.host
 );
 
-if (!session.user_id) {
+if (!session.userId) {
   console.log("Authentication Failed: Session missing, expired, or signature forged.");
 } else {
-  console.log(`Authenticated User: ${session.user_id}, Expires at: ${session.expires}`);
+  console.log(`Authenticated User: ${session.userId}, Expires at: ${session.expires}`);
 }
 
 ```
@@ -98,7 +98,7 @@ if (!session.user_id) {
 ## How it Works
 
 1. **Lifecycle Rotation & Key Selection:** When `encodeToken` runs, the engine checks its active in-memory cache map. It automatically prunes expired keys and searches for a valid, unexpired asymmetric pair. If none are found, it triggers a 2048-bit RSA generation run.
-2. **Asymmetric Envelope Signing:** It constructs standard JSON Web Token blocks (Header with `kid` + Payload with `user_id` and timestamps), serializes them into Base64URL string footprints, and signs the unified buffer natively via an asymmetric SHA-256 algorithm.
+2. **Asymmetric Envelope Signing:** It constructs standard JSON Web Token blocks (Header with `kid` + Payload with `userId` and timestamps), serializes them into Base64URL string footprints, and signs the unified buffer natively via an asymmetric SHA-256 algorithm.
 3. **Persisted State Bridging:** Once the token is assembled, the engine logs the structure into local memory slots and issues asynchronous events (`db.object.update`) down to central arrays to keep database records aligned with client connection parameters.
 4. **Signature Pre-Screening:** During decoding checks (`decodeToken`), the engine parses the incoming header instantly to read the key identification string (`kid`). If that key is cached locally, it executes an direct crypto check (`verifySignature`). Forged payloads are intercepted and dropped right here, skipping down-stream infrastructure operations.
 5. **State Invalidation & Synchronization:** If local signatures check out but matching memory records are absent (e.g., when scaled out across distributed processes), it sends query lookups down to persistent storage (`read`). If the token is verified to be expired or invalid, the engine clears all local tracking points and flags the database to nullify the state.

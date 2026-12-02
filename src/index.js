@@ -98,7 +98,7 @@ function sanitizeToken(token) {
  * @public
  * @environment server
  */
-function encodeToken(organization_id, user_id, clientId, host) {
+function encodeToken(organizationId, userId, clientId, host) {
     let keyPair = null;
     const currentTime = Date.now();
 
@@ -126,9 +126,9 @@ function encodeToken(organization_id, user_id, clientId, host) {
     };
 
     const payload = {
-        user_id,
+        userId,
         clientId,
-        organization_id,
+        organizationId,
         iat,
         exp
     };
@@ -137,7 +137,7 @@ function encodeToken(organization_id, user_id, clientId, host) {
     const token = kms.generateJWT({ header, payload }, keyPair.privateKey, 'RS256');
 
     const session = {
-        user_id,
+        userId,
         clientId,
         token,
         expires: currentTime + tokenExpiration * 60 * 1000
@@ -157,7 +157,7 @@ function encodeToken(organization_id, user_id, clientId, host) {
                 session,
             },
             upsert: true,
-            organization_id
+            organizationId
         });
     }
 
@@ -169,7 +169,7 @@ function encodeToken(organization_id, user_id, clientId, host) {
  * @public
  * @environment server
  */
-async function read(organization_id, clientId, host) {
+async function read(organizationId, clientId, host) {
     if (!server?.db || !clientId) return null;
 
     try {
@@ -178,7 +178,7 @@ async function read(organization_id, clientId, host) {
             host,
             array: 'clients',
             filter: { query: { _id: clientId }, limit: 1 },
-            organization_id,
+            organizationId,
         });
 
         if (client && client.object) {
@@ -201,7 +201,7 @@ async function read(organization_id, clientId, host) {
  * @public
  * @environment server
  */
-async function decodeToken(tokenRaw, organization_id, clientId, host) {
+async function decodeToken(tokenRaw, organizationId, clientId, host) {
     const token = sanitizeToken(tokenRaw);
     if (!token) return {};
 
@@ -213,10 +213,10 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
     const payload = kms.base64urlDecode(payloadB64);
 
     if (!header || !payload) return {};
-    const isPlatformOrganization = organization_id === server?.organization_id;
+    const isPlatformOrganization = organizationId === server?.organizationId;
     if (
-        organization_id &&
-        payload.organization_id !== organization_id &&
+        organizationId &&
+        payload.organizationId !== organizationId &&
         !isPlatformOrganization
     ) {
         return {};
@@ -226,7 +226,7 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
 
     // 1. Validate token expiration directly from JWT payload
     if (payload.exp && (payload.exp * 1000) < currentTime) {
-        console.warn(`[AUTH] Expired token received for user: ${payload.user_id}`);
+        console.warn(`[AUTH] Expired token received for user: ${payload.userId}`);
         return {};
     }
 
@@ -249,19 +249,19 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
 
     if (!session || session.token !== token) {
         if (activeClientId) {
-            session = await read(payload?.organization_id || organization_id, activeClientId, host);
+            session = await read(payload?.organizationId || organizationId, activeClientId, host);
         }
     }
 
     // Active session match found
     if (session && currentTime < session.expires && session.token === token) {
-        return { user_id: session.user_id, expires: session.expires };
+        return { userId: session.userId, expires: session.expires };
     }
 
-    // 4. JWT Payload Fallback: Return user_id directly from the decoded payload
-    if (verifiedPayload && payload.user_id) {
+    // 4. JWT Payload Fallback: Return userId directly from the decoded payload
+    if (verifiedPayload && payload.userId) {
         return {
-            user_id: payload.user_id,
+            userId: payload.userId,
             expires: payload.exp ? (payload.exp * 1000) : (currentTime + tokenExpiration * 60 * 1000)
         };
     }
@@ -278,7 +278,7 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
                 object: {
                     session: null
                 },
-                organization_id: payload?.organization_id || organization_id,
+                organizationId: payload?.organizationId || organizationId,
             });
         }
     }
