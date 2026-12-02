@@ -8,7 +8,7 @@ for (const known of [true,false]) {
  test(`restart restores only a stored token (match: ${known})`,async()=>{
   let query;
   const token='header.payload.signature';
-  const db={execute:async data=>{if(data.method!=='object.read')return;query=data;return {object:data.host==='dev.example.test'&&known?[{session:{user_id:'user',token,expires:Date.now()+60000}}]:[]};}};
+  const db={execute:async data=>{if(data.method!=='db.object.read')return;query=data;return {object:data.host==='dev.example.test'&&known?[{session:{user_id:'user',token,expires:Date.now()+60000}}]:[]};}};
   const decode=vm.runInNewContext(code+'\ndecodeToken',{
    server:{organization_id:'platform',db},
    sessions:new Map(),keyPairs:new Map(),sanitizeToken:value=>value,

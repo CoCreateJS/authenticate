@@ -149,7 +149,7 @@ function encodeToken(organization_id, user_id, clientId, host) {
 
     if (server?.db && clientId) {
         server.db.execute({
-            method: 'object.update',
+            method: 'db.object.update',
             host,
             array: 'clients',
             object: {
@@ -174,7 +174,7 @@ async function read(organization_id, clientId, host) {
 
     try {
         const client = await server.db.execute({
-            method: 'object.read',
+            method: 'db.object.read',
             host,
             array: 'clients',
             filter: { query: { _id: clientId }, limit: 1 },
@@ -271,7 +271,7 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
 
         if (server?.db) {
             server.db.execute({
-                method: 'object.update',
+                method: 'db.object.update',
                 host,
                 array: 'clients',
                 filter: { query: { _id: activeClientId }, limit: 1 },
