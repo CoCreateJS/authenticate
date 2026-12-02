@@ -51,7 +51,7 @@ function createKeyPair() {
 
     const created = Date.now();
     const keyPair = {
-        _id: kms.generateApiKey({ prefix: '', byteLength: 16, encoding: 'hex' }).secret,
+        kid: kms.generateApiKey({ prefix: '', byteLength: 16, encoding: 'hex' }).secret,
         privateKey,
         publicKey,
         created,
@@ -59,7 +59,7 @@ function createKeyPair() {
         expires: created + (tokenExpiration * 2) * 60 * 1000,
     };
 
-    keyPairs.set(keyPair._id, keyPair);
+    keyPairs.set(keyPair.kid, keyPair);
     return keyPair;
 }
 
@@ -70,8 +70,8 @@ function createKeyPair() {
  * @environment server
  */
 function deleteKeyPair(keyPair) {
-    if (keyPair && keyPair._id) {
-        keyPairs.delete(keyPair._id);
+    if (keyPair && keyPair.kid) {
+        keyPairs.delete(keyPair.kid);
     }
 }
 
@@ -122,7 +122,7 @@ function encodeToken(organization_id, user_id, clientId, host) {
     const header = {
         alg: 'RS256',
         typ: 'JWT',
-        kid: keyPair._id
+        kid: keyPair.kid
     };
 
     const payload = {
@@ -147,8 +147,8 @@ function encodeToken(organization_id, user_id, clientId, host) {
         sessions.set(clientId, session);
     }
 
-    if (server?.crud && clientId) {
-        server.crud.send({
+    if (server?.db && clientId) {
+        server.db.execute({
             method: 'object.update',
             host,
             array: 'clients',
@@ -170,16 +170,14 @@ function encodeToken(organization_id, user_id, clientId, host) {
  * @environment server
  */
 async function read(organization_id, clientId, host) {
-    if (!server?.crud || !clientId) return null;
+    if (!server?.db || !clientId) return null;
 
     try {
-        const client = await server.crud.send({
+        const client = await server.db.execute({
             method: 'object.read',
             host,
             array: 'clients',
-            object: {
-                _id: clientId
-            },
+            filter: { query: { _id: clientId }, limit: 1 },
             organization_id,
         });
 
@@ -271,13 +269,13 @@ async function decodeToken(tokenRaw, organization_id, clientId, host) {
     if (activeClientId) {
         sessions.delete(activeClientId);
 
-        if (server?.crud) {
-            server.crud.send({
+        if (server?.db) {
+            server.db.execute({
                 method: 'object.update',
                 host,
                 array: 'clients',
+                filter: { query: { _id: activeClientId }, limit: 1 },
                 object: {
-                    _id: activeClientId,
                     session: null
                 },
                 organization_id: payload?.organization_id || organization_id,
