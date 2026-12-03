@@ -36,9 +36,5 @@
   },
   "type": "module",
   "main": "./src/index.js",
-  "homepage": "https://CoCreateJS.com/docs/authenticate",
-  "dependencies": {
-    "@cocreate/crud": "^0.0.0-stage",
-    "@cocreate/kms": "^1.1.0"
-  }
+  "homepage": "https://CoCreateJS.com/docs/authenticate"
 }

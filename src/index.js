@@ -20,11 +20,8 @@
 // you must obtain a commercial license from CoCreate LLC.
 // For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
 
-import { kms } from '@cocreate/kms/server';
-
 const tokenExpiration = 30 * 24 * 60; // 30-day token expiration in minutes
 const keyPairs = new Map();  // Active public/private cryptographic key pairs
-const sessions = new Map();  // In-memory hot session storage cache
 let server = null;
 
 /**
@@ -45,13 +42,13 @@ function init(serverInstance) {
  */
 function createKeyPair() {
     // Utilize kms.generateKeyPair utility with RSA configuration
-    const { publicKey, privateKey } = kms.generateKeyPair('rsa', {
+    const { publicKey, privateKey } = server.kms.security.generateKeyPair('rsa', {
         modulusLength: 2048
     });
 
     const created = Date.now();
     const keyPair = {
-        kid: kms.generateApiKey({ prefix: '', byteLength: 16, encoding: 'hex' }).secret,
+        kid: server.kms.security.generateApiKey({ prefix: '', byteLength: 16, encoding: 'hex' }).secret,
         privateKey,
         publicKey,
         created,
@@ -134,7 +131,7 @@ function encodeToken(organizationId, userId, clientId, host) {
     };
 
     // Offload JWT creation and cryptographic signing to KMS helpers.
-    const token = kms.generateJWT({ header, payload }, keyPair.privateKey, 'RS256');
+    const token = server.kms.security.generateJWT({ header, payload }, keyPair.privateKey, 'RS256');
 
     const session = {
         userId,
@@ -143,17 +140,13 @@ function encodeToken(organizationId, userId, clientId, host) {
         expires: currentTime + tokenExpiration * 60 * 1000
     };
 
-    if (clientId) {
-        sessions.set(clientId, session);
-    }
-
     if (server?.db && clientId) {
         server.db.execute({
             execute: 'db.object.update',
             host,
             array: 'clients',
             object: {
-                _id: clientId,
+                uuid: clientId,
                 session,
             },
             upsert: true,
@@ -177,7 +170,7 @@ async function read(organizationId, clientId, host) {
             execute: 'db.object.read',
             host,
             array: 'clients',
-            filter: { query: { _id: clientId }, limit: 1 },
+            filter: { query: { uuid: clientId }, limit: 1 },
             organizationId,
         });
 
@@ -185,7 +178,6 @@ async function read(organizationId, clientId, host) {
             // Support both array response objects and direct document responses
             const target = Array.isArray(client.object) ? client.object[0] : client.object;
             if (target && target.session) {
-                sessions.set(clientId, target.session);
                 return target.session;
             }
         }
@@ -209,8 +201,8 @@ async function decodeToken(tokenRaw, organizationId, clientId, host) {
     if (parts.length !== 3) return {};
 
     const [headerB64, payloadB64] = parts;
-    const header = kms.base64urlDecode(headerB64);
-    const payload = kms.base64urlDecode(payloadB64);
+    const header = server.kms.security.base64urlDecode(headerB64);
+    const payload = server.kms.security.base64urlDecode(payloadB64);
 
     if (!header || !payload) return {};
     const isPlatformOrganization = organizationId === server?.organizationId;
@@ -234,7 +226,7 @@ async function decodeToken(tokenRaw, organizationId, clientId, host) {
     const keyPair = keyPairs.get(header.kid);
     let verifiedPayload;
     if (keyPair) {
-        verifiedPayload = kms.verifyJWT(token, keyPair.publicKey, 'RS256');
+        verifiedPayload = server.kms.security.verifyJWT(token, keyPair.publicKey, 'RS256');
         if (!verifiedPayload) {
             console.warn(`[SECURITY WARNING] Blocked forged token attempt on clientId: ${clientId || payload.clientId}`);
             return {};
@@ -244,19 +236,19 @@ async function decodeToken(tokenRaw, organizationId, clientId, host) {
     // Determine target clientId from parameters or JWT payload
     const activeClientId = clientId || payload.clientId;
 
-    // 3. Check hot session cache or storage
-    let session = activeClientId ? sessions.get(activeClientId) : null;
-
-    if (!session || session.token !== token) {
-        if (activeClientId) {
-            session = await read(payload?.organizationId || organizationId, activeClientId, host);
-        }
-    }
+    // 3. Read the current client session from DB for each token check.
+    const session = activeClientId
+        ? await read(payload?.organizationId || organizationId, activeClientId, host)
+        : null;
 
     // Active session match found
     if (session && currentTime < session.expires && session.token === token) {
         return { userId: session.userId, expires: session.expires };
     }
+
+    // When DB is available, the client record is authoritative for session tokens.
+    // Do not accept an old signed token after its stored session was replaced or cleared.
+    if (server?.db && activeClientId) return {};
 
     // 4. JWT Payload Fallback: Return userId directly from the decoded payload
     if (verifiedPayload && payload.userId) {
@@ -264,23 +256,6 @@ async function decodeToken(tokenRaw, organizationId, clientId, host) {
             userId: payload.userId,
             expires: payload.exp ? (payload.exp * 1000) : (currentTime + tokenExpiration * 60 * 1000)
         };
-    }
-
-    if (activeClientId) {
-        sessions.delete(activeClientId);
-
-        if (server?.db) {
-            server.db.execute({
-                execute: 'db.object.update',
-                host,
-                array: 'clients',
-                filter: { query: { _id: activeClientId }, limit: 1 },
-                object: {
-                    session: null
-                },
-                organizationId: payload?.organizationId || organizationId,
-            });
-        }
     }
 
     return {};

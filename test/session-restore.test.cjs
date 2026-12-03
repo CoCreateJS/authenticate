@@ -10,9 +10,8 @@ for (const known of [true,false]) {
   const token='header.payload.signature';
   const db={execute:async data=>{if(data.execute!=='db.object.read')return;query=data;return {object:data.host==='dev.example.test'&&known?[{session:{userId:'user',token,expires:Date.now()+60000}}]:[]};}};
   const decode=vm.runInNewContext(code+'\ndecodeToken',{
-   server:{organizationId:'platform',db},
-   sessions:new Map(),keyPairs:new Map(),sanitizeToken:value=>value,
-   kms:{base64urlDecode:value=>value==='header'?{kid:'previous-process'}:{userId:'user',organizationId:'org',clientId:'client',exp:Date.now()/1000+60}},
+   server:{organizationId:'platform',db,kms:{security:{base64urlDecode:value=>value==='header'?{kid:'previous-process'}:{userId:'user',organizationId:'org',clientId:'client',exp:Date.now()/1000+60}}}},
+   keyPairs:new Map(),sanitizeToken:value=>value,
    Date,console,tokenExpiration:60
   });
   const result=await decode(token,'org','client','dev.example.test');
@@ -26,11 +25,15 @@ for (const known of [true,false]) {
 }
 
 test('a signed tenant token is accepted only when the expected organization is the platform',async()=>{
+ const KMS=(await import('@cocreate/kms/server')).default;
  const authenticate=(await import('../src/index.js')).default;
- authenticate.init({organizationId:'platform',db:null});
+ const server={organizationId:'platform',db:null};
+ server.kms=await KMS.init(server);
+ authenticate.init(server);
  const token=authenticate.encodeToken('tenant','user','client','platform.test');
  const platform=await authenticate.decodeToken(token,'platform',undefined,'platform.test');
  assert.equal(platform.userId,'user');
  const foreign=await authenticate.decodeToken(token,'other-tenant',undefined,'tenant.test');
  assert.equal(foreign.userId,undefined);
+ server.kms.close();
 });
