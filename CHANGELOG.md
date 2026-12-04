@@ -1,3 +1,20 @@
+# [3.0.0](https://github.com/CoCreateJS/authenticate/compare/v2.0.2...v3.0.0) (2026-12-04)
+
+
+* feat!: use camelCase identity fields ([d825e73](https://github.com/CoCreateJS/authenticate/commit/d825e73262f4851df11fec3f6ed4aef18f759fcf))
+
+
+### Bug Fixes
+
+* align CRUD methods with DB namespace ([052b0cb](https://github.com/CoCreateJS/authenticate/commit/052b0cb037fee650d5eb11bdbd910026f9840110))
+* restore sessions through database identity ([7acb59f](https://github.com/CoCreateJS/authenticate/commit/7acb59f74d41b4a6dab8e496c0d8abce12af1304))
+* standardize execute database payloads ([9553e40](https://github.com/CoCreateJS/authenticate/commit/9553e40780da90c79f72b7fa88b15aa451ac3e00))
+
+
+### BREAKING CHANGES
+
+* Replace organization_id and user_id contracts with organizationId and userId.
+
 ## [2.0.2](https://github.com/CoCreateJS/authenticate/compare/v2.0.1...v2.0.2) (2026-11-07)
 
 
