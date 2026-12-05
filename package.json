@@ -1,19 +1,17 @@
 {
   "name": "@cocreate/authenticate",
   "version": "3.0.0",
-  "description": "A high-performance, zero-dependency ESM session management and authentication engine using native RS256 asymmetric cryptography, ephemeral 2048-bit RSA keypair rotation, and reactive database state synchronization.",
+  "description": "Database-backed session authentication for CoCreate.",
   "keywords": [
     "cocreate",
     "cocreate-app",
     "authentication",
     "auth",
-    "jwt",
-    "rs256",
     "crypto",
     "session-management",
-    "rsa-2048",
     "multi-tenant",
-    "token-verification",
+    "opaque-tokens",
+    "session-validation",
     "zero-dependency",
     "esm",
     "security"

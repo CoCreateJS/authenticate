@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta http-equiv="X-UA-Compatible" content="IE=edge" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>CoCreate-authenticate Documentation | CoCreateJS</title>
+		<title>CoCreate Authenticate Documentation | CoCreateJS</title>
 		<link
 			rel="icon"
 			type="image/png"
@@ -12,7 +12,7 @@
 			href="https://CoCreateJS.com/images/favicon.ico" />
 		<meta
 			name="description"
-			content="A simple HTML5 and pure javascript component. Easy configuration using data-attributes and highly styleable." />
+			content="Database-backed session resolution for CoCreate user keys." />
 		<meta
 			name="keywords"
 			content="helper classes, utility classes, css framework, css library, inline style classes" />
@@ -64,8 +64,7 @@
 				</div>
 			</div>
 			<h1 class="max-width:500px margin:20px_10px">
-				A simple HTML5, CSS and pure javascript component. Easy
-				configuration using data-attributes and highly styleable.
+					Resolves opaque sessions stored on CoCreate user keys.
 			</h1>
 			<div id="authenticate-section" class="display:flex flex-wrap:wrap">
 				<div
@@ -75,16 +74,14 @@
 						Install
 					</h2>
 					<pre
-						class="margin-top:15px"><code class="language-javascript">npm install cocreate-authenticate</code></pre>
-					<p class="padding:10px_0px">Or you can use cdn link:</p>
-					<pre><code class="language-javascript">https://cdn.CoCreateJS.com/js/CoCreate-authenticate.min.js</code></pre>
+						class="margin-top:15px"><code class="language-javascript">npm install @cocreate/authenticate</code></pre>
 
 					<h2
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
 						Usage
 					</h2>
-					<p class="padding:10px_0px">authenticate usage content</p>
-					<pre><code class="language-html">&lt;div&gt;&lt;/div&gt;</code></pre>
+					<p class="padding:10px_0px">Authenticate validates the stored hash and expiration on each request. Users creates sessions; KMS provides opaque token generation and verification.</p>
+					<pre><code class="language-javascript">await server.authenticate.read({ organizationId, host, userId, clientId, token });</code></pre>
 
 					<h2
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
