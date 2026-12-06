@@ -22,29 +22,55 @@ function fixture(overrides = {}) {
     return authenticate.init(server);
 }
 
-test('read resolves a current session from the user key', async () => {
-    assert.deepEqual(await fixture().read(context), {
-        userId: context.userId,
-        expires: new Date(now + 60_000).toISOString()
-    });
+test('execute mutates the original payload only after resolving a current session', async () => {
+    const auth = fixture();
+    const payload = { ...context, token: undefined, extra: 'preserved' };
+    delete payload.token;
+    assert.equal(await auth.execute(payload, context.token), payload);
+    assert.equal(payload.userId, context.userId);
+    assert.equal(payload.extra, 'preserved');
 });
 
-test('read rejects mismatched identity, client, token, expiration, and inactive user keys', async () => {
+test('execute rejects mismatched identity, client, token, expiration, and inactive user keys', async () => {
     const auth = fixture();
     for (const input of [
         { ...context, userId: 'other-user' },
         { ...context, clientId: 'other-client' },
         { ...context, organizationId: 'other-org' },
         { ...context, token: 'wrong-token' }
-    ]) assert.deepEqual(await auth.read(input), {});
-    assert.deepEqual(await fixture({ clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: new Date(now - 1).toISOString() } } } }).read(context), {});
-    assert.deepEqual(await fixture({ clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: 'not-a-date' } } } }).read(context), {});
-    assert.deepEqual(await fixture({ revoked: 'admin' }).read(context), {});
-    assert.deepEqual(await fixture({ type: 'password' }).read(context), {});
+    ]) {
+        const payload = { ...input };
+        await auth.execute(payload, input.token);
+        assert.equal('userId' in payload, false);
+    }
+    for (const record of [
+        { clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: new Date(now - 1).toISOString() } } } },
+        { clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: 'not-a-date' } } } },
+        { revoked: 'admin' },
+        { type: 'password' }
+    ]) {
+        const payload = { ...context };
+        await fixture(record).execute(payload, context.token);
+        assert.equal('userId' in payload, false);
+    }
 });
 
-test('read requires tenant and identity context', async () => {
+test('execute requires tenant and identity context and clears stale socket identity on failure', async () => {
     const auth = fixture();
-    assert.deepEqual(await auth.read({ ...context, organizationId: undefined }), {});
-    assert.deepEqual(await auth.read({ ...context, userId: undefined }), {});
+    for (const invalid of [{ ...context, organizationId: undefined }, { ...context, userId: undefined }]) {
+        const payload = { ...invalid };
+        const socket = { userId: 'stale-user', expires: Date.now() + 1000 };
+        await auth.execute(payload, context.token, socket);
+        assert.equal('userId' in payload, false);
+        assert.equal(socket.userId, null);
+        assert.equal(socket.expires, null);
+    }
+});
+
+test('execute establishes verified socket identity and expiration only on success', async () => {
+    const payload = { ...context };
+    const socket = { userId: 'stale-user', expires: 0 };
+    await fixture().execute(payload, context.token, socket);
+    assert.equal(socket.userId, context.userId);
+    assert.equal(socket.expires, Date.parse(new Date(now + 60_000).toISOString()));
 });

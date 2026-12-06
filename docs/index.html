@@ -80,8 +80,10 @@
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
 						Usage
 					</h2>
-					<p class="padding:10px_0px">Authenticate validates the stored hash and expiration on each request. Users creates sessions; KMS provides opaque token generation and verification.</p>
-					<pre><code class="language-javascript">await server.authenticate.read({ organizationId, host, userId, clientId, token });</code></pre>
+					<p class="padding:10px_0px">Authenticate validates the stored hash and expiration on each request. Users creates sessions; KMS provides opaque token generation and verification. A verified identity is written to payload.userId. Expired session records remain stored until replaced or removed.</p>
+					<pre><code class="language-javascript">const payload = { organizationId, host, userId, clientId };
+await server.authenticate.execute(payload, token, socket);
+// payload.userId exists only after successful validation</code></pre>
 
 					<h2
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
