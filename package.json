@@ -1,20 +1,20 @@
 {
   "name": "@cocreate/authenticate",
   "version": "3.0.0",
-  "description": "Database-backed session authentication for CoCreate.",
+  "description": "Database-backed session authentication for CoCreate applications, resolving opaque client tokens against tenant-scoped user identity records.",
   "keywords": [
-    "cocreate",
-    "cocreate-app",
+    "javascript",
+    "nodejs",
     "authentication",
-    "auth",
-    "crypto",
     "session-management",
-    "multi-tenant",
     "opaque-tokens",
+    "database",
+    "multi-tenant",
+    "security",
+    "identity",
+    "auth",
     "session-validation",
-    "zero-dependency",
-    "esm",
-    "security"
+    "cocreatejs"
   ],
   "scripts": {
     "start": "webpack --config webpack.config.js --watch",
