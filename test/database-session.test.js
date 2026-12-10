@@ -3,74 +3,204 @@ import test from 'node:test';
 import authenticate from '../src/index.js';
 
 const now = Date.now();
-const context = { organizationId: 'org-a', host: 'app.example.test', userId: 'user-key', clientId: 'client-a', token: 'opaque-token' };
+const context = { organizationId: 'org-a', host: 'app.example.test', userId: 'user-a', clientId: 'client-a' };
+const expiry = () => new Date(Date.now() + 60_000).toISOString();
 
-function fixture(overrides = {}) {
-    const record = {
-        uuid: 'user-key', type: 'user',
-        clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: new Date(now + 60_000).toISOString() } } },
-        ...overrides
-    };
-    const server = {
-        db: { execute: async request => {
-            assert.equal(request.host, context.host);
-            assert.equal(request.array, 'keys');
-            return { object: request.organizationId === context.organizationId ? [record] : [] };
-        } },
-        kms: { security: { verifyApiKey: (token, hash) => token === 'opaque-token' && hash === 'sha256-token-hash' } }
-    };
-    return authenticate.init(server);
+function fixture(records, { verify = (token, stored) => token === 'presented' && stored === 'stored-hash', onExecute } = {}) {
+    const requests = [];
+    const state = { records: structuredClone(records) };
+    const db = { async execute(request) {
+        requests.push(request);
+        if (onExecute) return onExecute(request, state, records);
+        if (request.execute === 'db.object.read') {
+            return { object: state.records.filter(record => matches(record, request.filter?.query ?? {})) };
+        }
+        if (request.execute === 'db.object.delete') {
+            const index = state.records.findIndex(record => matches(record, request.filter.query));
+            return { success: true, object: index < 0 ? [] : state.records.splice(index, 1) };
+        }
+        if (request.execute === 'db.object.update') {
+            const record = state.records.find(item => matches(item, request.filter.query));
+            if (!record) return { success: true, object: [] };
+            const path = Object.keys(request.object.$update.$unset)[0].split('.');
+            let owner = record;
+            for (const key of path.slice(0, -1)) owner = owner?.[key];
+            if (owner) delete owner[path.at(-1)];
+            return { success: true, object: [record] };
+        }
+        return { success: false, object: [] };
+    } };
+    const auth = authenticate.init({ db, kms: { security: { verifyApiKey: verify } } });
+    return { auth, requests, state };
 }
 
-test('execute mutates the original payload only after resolving a current session', async () => {
-    const auth = fixture();
-    const payload = { ...context, token: undefined, extra: 'preserved' };
-    delete payload.token;
-    assert.equal(await auth.execute(payload, context.token), payload);
-    assert.equal(payload.userId, context.userId);
+function matches(record, query) {
+    if (query.$or && !query.$or.some(option => matches(record, option))) return false;
+    for (const [key, expected] of Object.entries(query)) {
+        if (key === '$or') continue;
+        const actual = key.split('.').reduce((value, part) => value?.[part], record);
+        if (expected && typeof expected === 'object' && '$in' in expected) {
+            if (!expected.$in.includes(actual)) return false;
+        } else if (actual !== expected) return false;
+    }
+    return true;
+}
+
+function userKey(overrides = {}) {
+    return {
+        uuid: 'independent-key-record-id', type: 'user', userId: 'user-a',
+        clients: {
+            'client-a': { session: { token: 'stored-hash', expires: expiry() } },
+            'client-b': { session: { token: 'stored-hash', expires: expiry() } }
+        },
+        ...overrides
+    };
+}
+
+function tokenRecord(overrides = {}) {
+    return { uuid: 'token-record-id', type: 'token', serverId: 'server-a', token: 'stored-hash', expires: expiry(), ...overrides };
+}
+
+test('user key lookup uses userId and finds its client session independently of key uuid', async () => {
+    const { auth, requests } = fixture([userKey()]);
+    const payload = { ...context, extra: 'preserved' };
+    await auth.execute(payload, 'presented');
+    assert.equal(payload.userId, 'user-a');
+    assert.equal(payload.authenticated, true);
+    assert.equal(Object.keys(payload).includes('authenticated'), false);
     assert.equal(payload.extra, 'preserved');
+    assert.deepEqual(requests[0].filter.query, { type: 'user', userId: 'user-a' });
+    assert.equal('uuid' in requests[0], false);
 });
 
-test('execute rejects mismatched identity, client, token, expiration, and inactive user keys', async () => {
-    const auth = fixture();
-    for (const input of [
-        { ...context, userId: 'other-user' },
-        { ...context, clientId: 'other-client' },
-        { ...context, organizationId: 'other-org' },
-        { ...context, token: 'wrong-token' }
-    ]) {
-        const payload = { ...input };
-        await auth.execute(payload, input.token);
-        assert.equal('userId' in payload, false);
+test('user key retains independent sessions for different clients', async () => {
+    const { auth, state } = fixture([userKey()]);
+    for (const clientId of ['client-a', 'client-b']) {
+        const payload = { ...context, clientId };
+        await auth.execute(payload, 'presented');
+        assert.equal(payload.userId, 'user-a');
     }
+    assert.equal(Object.keys(state.records[0].clients).length, 2);
+});
+
+test('standalone server token authenticates with or without clientId', async () => {
+    for (const clientId of [undefined, 'server-client']) {
+        const { auth, requests } = fixture([tokenRecord()]);
+        const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a', clientId };
+        await auth.execute(payload, 'presented');
+        assert.equal(payload.authenticated, true);
+        assert.ok(requests.some(request => request.filter?.query?.type === 'token' && request.filter.query.serverId === 'server-a'));
+    }
+});
+
+test('token identity constraints match when defined and remain optional otherwise', async () => {
+    const constrained = tokenRecord({ userId: 'user-a', clientId: 'client-a', clusterId: 'cluster-a' });
+    for (const [input, expected] of [
+        [{ userId: 'user-a', clientId: 'client-a', clusterId: 'cluster-a' }, true],
+        [{ userId: 'other-user', clientId: 'client-a', clusterId: 'cluster-a' }, false],
+        [{ userId: 'user-a', clientId: 'other-client', clusterId: 'cluster-a' }, false]
+    ]) {
+        const { auth } = fixture([constrained]);
+        const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a', ...input };
+        await auth.execute(payload, 'presented');
+        assert.equal(payload.authenticated === true, expected);
+    }
+});
+
+test('reusable standalone tokens remain stored and single-use tokens are conditionally deleted', async () => {
+    for (const once of [false, true]) {
+        const { auth, state, requests } = fixture([tokenRecord({ once })]);
+        const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
+        await auth.execute(payload, 'presented');
+        assert.equal(payload.authenticated, true);
+        assert.equal(state.records.length, once ? 0 : 1);
+        assert.equal(requests.some(request => request.execute === 'db.object.delete'), once);
+    }
+});
+
+test('nested one-time session removes only the matching client session', async () => {
+    const record = userKey();
+    record.clients['client-a'].session.once = true;
+    const { auth, state, requests } = fixture([record]);
+    await auth.execute({ ...context }, 'presented');
+    assert.equal(state.records.length, 1);
+    assert.equal(state.records[0].clients['client-a'].session, undefined);
+    assert.ok(state.records[0].clients['client-b'].session);
+    assert.equal(requests.find(request => request.execute === 'db.object.update').filter.query.userId, 'user-a');
+});
+
+test('token API key is returned only after the associated active key validates', async () => {
+    const apiKey = 'associated-api-key';
+    const { auth } = fixture([
+        tokenRecord({ apiKey }),
+        { uuid: 'api-key-record', type: 'apiKey', status: 'active', apiKey }
+    ], { verify: (token, stored) => token === 'presented' && stored === 'stored-hash' });
+    const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
+    await auth.execute(payload, 'presented');
+    assert.equal(payload.authenticated, true);
+    assert.equal(payload.apiKey, apiKey);
+    assert.equal(Object.keys(payload).includes('apiKey'), false);
+    assert.equal(JSON.stringify(payload).includes(apiKey), false);
+});
+
+test('token with a missing or inactive associated API key does not authenticate or exchange credentials', async () => {
+    for (const apiKeyRecord of [undefined, { uuid: 'api-key-record', type: 'apiKey', status: 'revoked', apiKey: 'associated-api-key' }]) {
+        const records = [tokenRecord({ apiKey: 'associated-api-key' }), ...(apiKeyRecord ? [apiKeyRecord] : [])];
+        const { auth } = fixture(records);
+        const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
+        await auth.execute(payload, 'presented');
+        assert.equal(payload.authenticated, undefined);
+        assert.equal(payload.apiKey, undefined);
+    }
+});
+
+test('token without apiKey authenticates without credential exchange', async () => {
+    const { auth } = fixture([tokenRecord()]);
+    const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
+    await auth.execute(payload, 'presented');
+    assert.equal(payload.authenticated, true);
+    assert.equal('apiKey' in payload, false);
+});
+
+test('expired, invalid and identity-mismatched credentials fail closed', async () => {
     for (const record of [
-        { clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: new Date(now - 1).toISOString() } } } },
-        { clients: { 'client-a': { session: { token: 'sha256-token-hash', expires: 'not-a-date' } } } },
-        { revoked: 'admin' },
-        { type: 'password' }
+        tokenRecord({ expires: new Date(now - 1000).toISOString() }),
+        tokenRecord({ serverId: 'other-server' }),
+        tokenRecord({ status: 'revoked' }),
+        userKey({ clients: { 'client-a': { session: { token: 'stored-hash', expires: new Date(now - 1000).toISOString() } } } })
     ]) {
-        const payload = { ...context };
-        await fixture(record).execute(payload, context.token);
-        assert.equal('userId' in payload, false);
+        const { auth } = fixture([record]);
+        const payload = record.type === 'user' ? { ...context } : { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
+        await auth.execute(payload, 'presented');
+        assert.equal(payload.authenticated, undefined);
+        assert.equal(payload.userId, undefined);
     }
+    const { auth } = fixture([tokenRecord()]);
+    const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
+    await auth.execute(payload, 'invalid');
+    assert.equal(payload.authenticated, undefined);
 });
 
-test('execute requires tenant and identity context and clears stale socket identity on failure', async () => {
-    const auth = fixture();
-    for (const invalid of [{ ...context, organizationId: undefined }, { ...context, userId: undefined }]) {
-        const payload = { ...invalid };
-        const socket = { userId: 'stale-user', expires: Date.now() + 1000 };
-        await auth.execute(payload, context.token, socket);
-        assert.equal('userId' in payload, false);
-        assert.equal(socket.userId, null);
-        assert.equal(socket.expires, null);
-    }
-});
-
-test('execute establishes verified socket identity and expiration only on success', async () => {
-    const payload = { ...context };
-    const socket = { userId: 'stale-user', expires: 0 };
-    await fixture().execute(payload, context.token, socket);
-    assert.equal(socket.userId, context.userId);
-    assert.equal(socket.expires, Date.parse(new Date(now + 60_000).toISOString()));
+test('concurrent single-use validation consumes a standalone token once across auth instances', async () => {
+    let consumed = false;
+    const record = tokenRecord({ once: true });
+    const db = { async execute(request) {
+        if (request.execute === 'db.object.read') return { object: consumed ? [] : [record] };
+        if (request.execute === 'db.object.delete') {
+            if (consumed || request.filter.query.token !== record.token) return { success: true, object: [] };
+            consumed = true;
+            return { success: true, object: [record] };
+        }
+        return { success: false, object: [] };
+    } };
+    const server = { db, kms: { security: { verifyApiKey: (token, stored) => token === 'presented' && stored === 'stored-hash' } } };
+    const [workerA, workerB] = await Promise.all([
+        import('../src/index.js?worker=a'),
+        import('../src/index.js?worker=b')
+    ]);
+    const authA = workerA.default.init(server);
+    const authB = workerB.default.init(server);
+    const payloads = [0, 1].map(() => ({ organizationId: 'org-a', host: context.host, serverId: 'server-a' }));
+    await Promise.all([authA.execute(payloads[0], 'presented'), authB.execute(payloads[1], 'presented')]);
+    assert.equal(payloads.filter(payload => payload.authenticated).length, 1);
 });

@@ -1,12 +1,13 @@
 {
   "name": "@cocreate/authenticate",
   "version": "3.0.0",
-  "description": "Database-backed session authentication for CoCreate applications, resolving opaque client tokens against tenant-scoped user identity records.",
+  "description": "Database-backed authentication for CoCreate user sessions and tenant-scoped standalone tokens, with conditional single-use consumption and credential exchange.",
   "keywords": [
     "javascript",
     "nodejs",
     "authentication",
     "session-management",
+    "single-use-tokens",
     "opaque-tokens",
     "database",
     "multi-tenant",

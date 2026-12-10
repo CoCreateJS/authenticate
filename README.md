@@ -1,16 +1,21 @@
 # CoCreate Authenticate
 
-Authenticate resolves sessions stored on user identity records in the `keys` array. It does not issue tokens or maintain signing keys.
+Authenticate validates tenant-scoped credentials from the `keys` collection. User IDs identify user key records through their `userId` field; the key record's `uuid` remains its independent database ID.
 
 ```js
-const payload = { organizationId, host, userId, clientId, execute: 'db.object.read' };
+const payload = { organizationId, host, userId, clientId };
 await server.authenticate.execute(payload, token, socket);
-// The same payload is returned. payload.userId exists only when the session is valid.
-// When supplied, socket.userId and socket.expires are established on success.
+// payload.authenticated is true only after validation and any required consumption.
+// A verified user identity is returned as payload.userId.
+// A validated credential exchange is returned as payload.apiKey.
 ```
 
-Authenticate is stateless and read-only. It captures and removes the supplied `userId` before validation, reads the user key from CoCreateDB, and validates the hashed token and session expiration with KMS. Invalid, missing, and expired sessions leave the payload without `userId`; expired records remain stored until replaced or removed. HTTP consumers authenticate each request independently. Socket Server retains expiration checks for established connections.
+User sessions are stored at `key.clients[clientId].session`. Authenticate queries `{ type: "user", userId }`, selects that client session, checks expiration and verifies the stored token with KMS. It does not compare `userId` with the key record's `uuid`.
 
-Users creates opaque tokens with `server.kms.security.generateApiKey()`, stores only `hashedKey` at `clients[clientId].session.token`, and returns the raw token after persistence succeeds. Expiration is stored as an ISO date at `clients[clientId].session.expires`. Replacing or removing one client session leaves other client sessions intact.
+Standalone credentials use `type: "token"` in the same collection. A server token can be scoped by `serverId`; optional `userId`, `clientId` and `clusterId` constraints must also match when defined. A token record includes its stored token verifier and expiration, and may include `once: true` or an associated `apiKey`.
 
-Sessions formerly stored on client records are not trusted or migrated. Those clients must authenticate again. The independent `clients` array continues to represent runtime clients and is not an authentication session store.
+Reusable tokens remain stored. A single-use standalone token is deleted by a conditional database operation before authentication succeeds. A single-use user session removes only the matching `clients[clientId].session`; other clients' sessions remain intact. Authenticate fails closed if conditional consumption does not remove or update exactly one matching record.
+
+When a credential record defines `apiKey`, Authenticate validates that key against an active `type: "apiKey"` record before returning it. The API key is returned only on the caller's payload/socket connection. Consumers must keep it out of distributed application payloads and logs. Credentials without an associated API key authenticate without exchanging one.
+
+Authentication establishes identity or validates a credential; it does not grant authorization. Consumers continue to apply Authorize policies independently. HTTP and Socket Server pass the token separately from the payload, and Socket Server retains expiration checks for established user sessions.

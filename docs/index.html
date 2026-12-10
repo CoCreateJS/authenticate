@@ -12,7 +12,7 @@
 			href="https://CoCreateJS.com/images/favicon.ico" />
 		<meta
 			name="description"
-			content="Database-backed session resolution for CoCreate user keys." />
+			content="Tenant-scoped user sessions and standalone token validation for CoCreate." />
 		<meta
 			name="keywords"
 			content="helper classes, utility classes, css framework, css library, inline style classes" />
@@ -64,7 +64,7 @@
 				</div>
 			</div>
 			<h1 class="max-width:500px margin:20px_10px">
-					Resolves opaque sessions stored on CoCreate user keys.
+					Validates user sessions and standalone tokens stored in the keys collection.
 			</h1>
 			<div id="authenticate-section" class="display:flex flex-wrap:wrap">
 				<div
@@ -80,10 +80,11 @@
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
 						Usage
 					</h2>
-					<p class="padding:10px_0px">Authenticate validates the stored hash and expiration on each request. Users creates sessions; KMS provides opaque token generation and verification. A verified identity is written to payload.userId. Expired session records remain stored until replaced or removed.</p>
+					<p class="padding:10px_0px">Authenticate looks up user keys by their userId field, then selects clients[clientId].session. The key record UUID is independent. Standalone type token records use the same KMS verification and expiry checks. Tokens marked once are conditionally consumed before access is granted; an associated active API key is returned only to the authenticated requester. Authentication remains separate from authorization.</p>
 					<pre><code class="language-javascript">const payload = { organizationId, host, userId, clientId };
-await server.authenticate.execute(payload, token, socket);
-// payload.userId exists only after successful validation</code></pre>
+						await server.authenticate.execute(payload, token, socket);
+						// payload.authenticated is true only after successful validation
+						// payload.apiKey is present only for a validated credential exchange</code></pre>
 
 					<h2
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
