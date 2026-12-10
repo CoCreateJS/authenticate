@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/authenticate",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Database-backed authentication for CoCreate user sessions and tenant-scoped standalone tokens, with conditional single-use consumption and credential exchange.",
   "keywords": [
     "javascript",

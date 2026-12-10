@@ -1,3 +1,16 @@
+# [3.1.0](https://github.com/CoCreateJS/authenticate/compare/v3.0.0...v3.1.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* update dependencies and release automation ([298a51f](https://github.com/CoCreateJS/authenticate/commit/298a51fb314b7a24013d2e2a7e67deb8574bcd20))
+
+
+### Features
+
+* persist sessions through database ([a35e145](https://github.com/CoCreateJS/authenticate/commit/a35e145e28211da56e33f45027fa3e30bc30ea83))
+* unify authentication session contract ([d57a8df](https://github.com/CoCreateJS/authenticate/commit/d57a8df2b641f7737b6fed6aec4add1960ebdd1b))
+
 # [3.0.0](https://github.com/CoCreateJS/authenticate/compare/v2.0.2...v3.0.0) (2026-12-04)
 
 
