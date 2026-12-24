@@ -80,11 +80,10 @@
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">
 						Usage
 					</h2>
-					<p class="padding:10px_0px">Authenticate looks up user keys by their userId field, then selects clients[clientId].session. The key record UUID is independent. Standalone type token records use the same KMS verification and expiry checks. Tokens marked once are conditionally consumed before access is granted; an associated active API key is returned only to the authenticated requester. Authentication remains separate from authorization.</p>
+					<p class="padding:10px_0px">Authenticate looks up user keys by their userId field, then selects clients[clientId].session. The key record UUID is independent. Standalone type token records use the same KMS verification and expiry checks. Tokens marked once are conditionally consumed before access is granted. Authentication remains separate from authorization.</p>
 					<pre><code class="language-javascript">const payload = { organizationId, host, userId, clientId };
 						await server.authenticate.execute(payload, token, socket);
-						// payload.authenticated is true only after successful validation
-						// payload.apiKey is present only for a validated credential exchange</code></pre>
+						// payload.authenticated is true only after successful validation</code></pre>
 
 					<h2
 						class="border-bottom:1px_solid_lightgrey margin-top:20px padding:5px_0px">

@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 let server;
 
 function init(serverInstance) {
@@ -83,7 +81,6 @@ async function consumeCredential(payload, resolved) {
             filter: { query: {
                 uuid: key.uuid, type: 'token', token: key.token, expires: key.expires,
                 ...identity,
-                ...(key.apiKey !== undefined ? { apiKey: key.apiKey } : {}),
                 ...Object.fromEntries(['status', 'active', 'disabled', 'revoked', 'deleted', 'destroyed']
                     .filter(field => key[field] !== undefined).map(field => [field, key[field]])),
                 once: true
@@ -109,25 +106,15 @@ async function consumeCredential(payload, resolved) {
     return result?.success !== false && !result?.error && Array.isArray(result?.object) && result.object.length === 1;
 }
 
-async function validateApiKey(payload, value) {
-    if (typeof value !== 'string' || !value.trim()) return null;
-    const apiKeyHash = createHash('sha256').update(value).digest('hex');
-    const keys = await readKeys(payload, { type: 'apiKey', status: 'active', $or: [{ apiKey: value }, { apiKeyHash }] });
-    return keys.some(key => key.type === 'apiKey' && key.status === 'active' &&
-        (key.apiKey === value || key.apiKeyHash === apiKeyHash)) ? value : null;
-}
-
 async function execute(payload = {}, token, socket) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
 
     const identity = Object.fromEntries(identityFields.map(field => [field, payload[field]]));
     delete payload.userId;
     delete payload.authenticated;
-    delete payload.apiKey;
     if (socket) {
         socket.userId = null;
         socket.expires = null;
-        socket.apiKey = null;
         socket.authenticated = false;
     }
 
@@ -145,20 +132,14 @@ async function execute(payload = {}, token, socket) {
         const resolved = candidates[0];
         if (!sameIdentity(resolved.key, identity)) return payload;
 
-        const apiKey = resolved.key.apiKey === undefined
-            ? undefined
-            : await validateApiKey(payload, resolved.key.apiKey);
-        if (resolved.key.apiKey !== undefined && !apiKey) return payload;
         if (!await consumeCredential(payload, resolved)) return payload;
 
         const userId = resolved.userId ?? resolved.key.userId;
         if (userId !== undefined) payload.userId = userId;
         Object.defineProperty(payload, 'authenticated', { value: true, configurable: true });
-        if (apiKey !== undefined) Object.defineProperty(payload, 'apiKey', { value: apiKey, configurable: true });
         if (socket) {
             socket.userId = userId ?? null;
             socket.expires = resolved.expires;
-            socket.apiKey = payload.apiKey ?? null;
             socket.authenticated = true;
         }
     } catch {

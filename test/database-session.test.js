@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import authenticate from '../src/index.js';
+import authenticate from '../src/server.js';
 
 const now = Date.now();
 const context = { organizationId: 'org-a', host: 'app.example.test', userId: 'user-a', clientId: 'client-a' };
@@ -129,32 +129,32 @@ test('nested one-time session removes only the matching client session', async (
     assert.equal(requests.find(request => request.execute === 'db.object.update').filter.query.userId, 'user-a');
 });
 
-test('token API key is returned only after the associated active key validates', async () => {
+test('Authenticate preserves request API keys without looking them up', async () => {
     const apiKey = 'associated-api-key';
-    const { auth } = fixture([
-        tokenRecord({ apiKey }),
-        { uuid: 'api-key-record', type: 'apiKey', status: 'active', apiKey }
-    ], { verify: (token, stored) => token === 'presented' && stored === 'stored-hash' });
-    const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
-    await auth.execute(payload, 'presented');
+    const { auth, requests } = fixture([tokenRecord({ apiKey: 'record-associated-key' })]);
+    const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a', apiKey };
+    const socket = {};
+    await auth.execute(payload, 'presented', socket);
     assert.equal(payload.authenticated, true);
     assert.equal(payload.apiKey, apiKey);
-    assert.equal(Object.keys(payload).includes('apiKey'), false);
-    assert.equal(JSON.stringify(payload).includes(apiKey), false);
+    assert.equal(Object.keys(payload).includes('apiKey'), true);
+    assert.equal(socket.apiKey, undefined);
+    assert.equal(requests.some(request => request.filter?.query?.type === 'apiKey'), false);
 });
 
-test('token with a missing or inactive associated API key does not authenticate or exchange credentials', async () => {
+test('token authentication does not depend on an associated API key record', async () => {
     for (const apiKeyRecord of [undefined, { uuid: 'api-key-record', type: 'apiKey', status: 'revoked', apiKey: 'associated-api-key' }]) {
         const records = [tokenRecord({ apiKey: 'associated-api-key' }), ...(apiKeyRecord ? [apiKeyRecord] : [])];
-        const { auth } = fixture(records);
+        const { auth, requests } = fixture(records);
         const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
         await auth.execute(payload, 'presented');
-        assert.equal(payload.authenticated, undefined);
+        assert.equal(payload.authenticated, true);
         assert.equal(payload.apiKey, undefined);
+        assert.equal(requests.some(request => request.filter?.query?.type === 'apiKey'), false);
     }
 });
 
-test('token without apiKey authenticates without credential exchange', async () => {
+test('standalone token authenticates without API-key handling', async () => {
     const { auth } = fixture([tokenRecord()]);
     const payload = { organizationId: 'org-a', host: context.host, serverId: 'server-a' };
     await auth.execute(payload, 'presented');
@@ -195,8 +195,8 @@ test('concurrent single-use validation consumes a standalone token once across a
     } };
     const server = { db, kms: { security: { verifyApiKey: (token, stored) => token === 'presented' && stored === 'stored-hash' } } };
     const [workerA, workerB] = await Promise.all([
-        import('../src/index.js?worker=a'),
-        import('../src/index.js?worker=b')
+        import('../src/server.js?worker=a'),
+        import('../src/server.js?worker=b')
     ]);
     const authA = workerA.default.init(server);
     const authB = workerB.default.init(server);
