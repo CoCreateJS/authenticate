@@ -22,10 +22,12 @@ function fixture(records, { verify = (token, stored) => token === 'presented' &&
         if (request.execute === 'db.object.update') {
             const record = state.records.find(item => matches(item, request.filter.query));
             if (!record) return { success: true, object: [] };
-            const path = Object.keys(request.object.$update.$unset)[0].split('.');
-            let owner = record;
-            for (const key of path.slice(0, -1)) owner = owner?.[key];
-            if (owner) delete owner[path.at(-1)];
+            for (const value of Object.keys(request.object.$update.$unset)) {
+                const path = value.split('.');
+                let owner = record;
+                for (const key of path.slice(0, -1)) owner = owner?.[key];
+                if (owner) delete owner[path.at(-1)];
+            }
             return { success: true, object: [record] };
         }
         return { success: false, object: [] };
@@ -127,6 +129,37 @@ test('nested one-time session removes only the matching client session', async (
     assert.equal(state.records[0].clients['client-a'].session, undefined);
     assert.ok(state.records[0].clients['client-b'].session);
     assert.equal(requests.find(request => request.execute === 'db.object.update').filter.query.userId, 'user-a');
+});
+
+test('execute removes one stored client session from the user key', async () => {
+    const { auth, state, requests } = fixture([userKey()]);
+    const payload = {
+        organizationId: 'org-a', host: context.host, userId: 'user-a', clientId: 'client-a',
+        session: { scope: 'client', status: false }
+    };
+
+    await auth.execute(payload);
+
+    assert.equal(state.records[0].clients['client-a'].session, undefined);
+    assert.ok(state.records[0].clients['client-b'].session);
+    const update = requests.find(request => request.execute === 'db.object.update');
+    assert.deepEqual(update.object.$update.$unset, { 'clients.client-a.session': true });
+});
+
+test('execute removes every stored client session for user scope', async () => {
+    const { auth, state, requests } = fixture([userKey()]);
+    await auth.execute({
+        organizationId: 'org-a', host: context.host, userId: 'user-a', clientId: 'client-a',
+        session: { scope: 'user', status: false }
+    });
+
+    assert.equal(state.records[0].clients['client-a'].session, undefined);
+    assert.equal(state.records[0].clients['client-b'].session, undefined);
+    const update = requests.find(request => request.execute === 'db.object.update');
+    assert.deepEqual(update.object.$update.$unset, {
+        'clients.client-a.session': true,
+        'clients.client-b.session': true
+    });
 });
 
 test('Authenticate preserves request API keys without looking them up', async () => {

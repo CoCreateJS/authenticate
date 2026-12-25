@@ -106,8 +106,44 @@ async function consumeCredential(payload, resolved) {
     return result?.success !== false && !result?.error && Array.isArray(result?.object) && result.object.length === 1;
 }
 
+async function removeSession(payload) {
+    const { organizationId, host, userId, clientId } = payload;
+    const scope = payload.session?.scope;
+    if (!server?.db) throw new Error("Authenticate is not initialized with a database");
+    if (!organizationId || !host || !["client", "user"].includes(scope) || !userId) {
+        throw new TypeError("Session removal requires organizationId, host, userId, and a valid scope");
+    }
+    if (scope === "client" && !clientId) {
+        throw new TypeError("Client session removal requires clientId");
+    }
+
+    const [key] = await readKeys(payload, { type: "user", userId });
+    if (!key || key.type !== "user" || String(key.userId) !== String(userId)) return payload;
+
+    const paths = scope === "client"
+        ? [`clients.${clientId}.session`]
+        : Object.entries(key.clients || {})
+            .filter(([, client]) => client?.session)
+            .map(([id]) => `clients.${id}.session`);
+    if (!paths.length) return payload;
+
+    const result = await server.db.execute({
+        execute: "db.object.update",
+        organizationId,
+        host,
+        array: "keys",
+        object: { $update: { $unset: Object.fromEntries(paths.map(path => [path, true])) } },
+        filter: { query: { type: "user", userId }, limit: 1 }
+    });
+    if (result?.success === false || result?.error) {
+        throw new Error("Unable to remove authentication session");
+    }
+    return payload;
+}
+
 async function execute(payload = {}, token, socket) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+    if (payload.session?.status === false) return removeSession(payload);
 
     const identity = Object.fromEntries(identityFields.map(field => [field, payload[field]]));
     delete payload.userId;

@@ -15,6 +15,20 @@ Standalone credentials use `type: "token"` in the same collection. A server toke
 
 Reusable tokens remain stored. A single-use standalone token is deleted by a conditional database operation before authentication succeeds. A single-use user session removes only the matching `clients[clientId].session`; other clients' sessions remain intact. Authenticate fails closed if conditional consumption does not remove or update exactly one matching record.
 
+`execute()` also removes stored user sessions when the payload has `session.status: false`. Client scope removes one client's session; user scope removes all stored client sessions for that user:
+
+```js
+await server.authenticate.execute({
+    organizationId,
+    host,
+    clientId,
+    userId,
+    session: { scope: "client", status: false }
+});
+```
+
+Authenticate updates the stored key session only. The caller remains responsible for authorization and any live transport state.
+
 Authentication establishes identity or validates a credential; it does not grant authorization. Consumers continue to apply Authorize policies independently. HTTP and Socket Server pass the token separately from the payload, and Socket Server retains expiration checks for established user sessions.
 
 ## Client session
